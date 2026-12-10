@@ -15,6 +15,12 @@ export const Checkout = async (data: any): Promise<CheckoutResponse> => {
     );
     return response.data;
   } catch (error) {
-    throw new Error(error.response?.data?.message);
+    // Keep the status: 409 means not enough tickets left, which the form
+    // handles differently from other failures.
+    const err = new Error(
+      error.response?.data?.message || "Could not complete your order. Please try again."
+    ) as Error & { status?: number };
+    err.status = error.response?.status;
+    throw err;
   }
 };
