@@ -19,7 +19,7 @@ import EventUnavailable from "@/components/page-components/eventpage/EventUnavai
 
 const ExploreEventDetailPage = () => {
   const param = useParams<{ id: string }>();
-  const { data: events, isLoading, isError, error } = useGetEventById(param?.id);
+  const { data: events, isLoading, isError, error } = useGetEventById(param?.id, { live: true });
   const cardId = events?.data;
 
   useEffect(() => {

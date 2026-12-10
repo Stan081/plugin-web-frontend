@@ -8,6 +8,8 @@ import TicketPlacement from "./TicketPlacement";
 import Cookies from "js-cookie";
 import { useEventsContext } from "@/providers/events.provider";
 import { useToast } from "@/components/ui/use-toast";
+import { FREE_TICKET_LIMIT, ticketAvailability } from "@/lib/ticketAvailability";
+import TicketAvailabilityNote from "./TicketAvailabilityNote";
 
 const setCookie = (key: string, value: any, options = {}) => {
   try {
@@ -17,7 +19,7 @@ const setCookie = (key: string, value: any, options = {}) => {
   }
 };
 
-const GroupedTicket = ({ groupedTicket}: { groupedTicket: any; id: string; }) => {
+const GroupedTicket = ({ groupedTicket }: { groupedTicket: any; id: string }) => {
   const [counter, setCounter] = useState(0);
 
   const { tickets, setTickets } = useEventsContext();
@@ -32,10 +34,8 @@ const GroupedTicket = ({ groupedTicket}: { groupedTicket: any; id: string; }) =>
     setCounter(ticket ? ticket.quantity : 0);
   }, [tickets, groupedTicket.ticketName]);
 
-  const getRemainingTicket =
-    groupedTicket?.ticketQuantity - groupedTicket?.ticketsSold;
-
-  const now = new Date();
+  const availability = ticketAvailability(groupedTicket);
+  const { canBuy, maxPerOrder, isFree, remaining } = availability;
 
   // Update tickets array and persist to cookies
   const updateTickets = (
@@ -66,28 +66,44 @@ const GroupedTicket = ({ groupedTicket}: { groupedTicket: any; id: string; }) =>
     });
   };
 
+  // The page refreshes availability; never keep a pick larger than what's left.
+  useEffect(() => {
+    if (counter > maxPerOrder) {
+      updateTickets(groupedTicket.ticketName, groupedTicket.ticketPrice, maxPerOrder, groupedTicket?._id);
+    }
+  }, [counter, maxPerOrder]);
+
   // Increment ticket quantity
   const incrementTicket = () => {
-    const compQuantity = (): number => {
-      if(counter >= 3 && groupedTicket?.groupedTicketType === 'free'){
-        toast({
-          variant: "destructive",
-          title: "Free Tickets",
-          description: "Can't buy more than 3 ticket per entry"
-        });
-        return counter
-      }
-      return counter + 1
-    };
-
-    const newQuantity = compQuantity()
+    if (!canBuy) return;
+    if (isFree && counter >= FREE_TICKET_LIMIT) {
+      toast({
+        variant: "destructive",
+        title: "Free Tickets",
+        description: `You can get at most ${FREE_TICKET_LIMIT} free tickets per order`,
+      });
+      return;
+    }
+    if (counter >= remaining) {
+      toast({
+        variant: "destructive",
+        title: "No more tickets",
+        description:
+          remaining === 1
+            ? `Only 1 "${groupedTicket.ticketName}" ticket is left`
+            : `Only ${remaining} "${groupedTicket.ticketName}" tickets are left`,
+      });
+      return;
+    }
     updateTickets(
       groupedTicket.ticketName,
       groupedTicket.ticketPrice,
-      newQuantity,
+      Math.min(counter + 1, maxPerOrder),
       groupedTicket?._id
     );
   };
+
+  const atMax = !canBuy || counter >= maxPerOrder;
 
   // Decrement ticket quantity
   const decrementTicket = () => {
@@ -98,23 +114,6 @@ const GroupedTicket = ({ groupedTicket}: { groupedTicket: any; id: string; }) =>
       newQuantity,
       groupedTicket?._id
     );
-  };
-
-  const endDate = groupedTicket?.endDate
-    ? new Date(groupedTicket.endDate)
-    : null;
-  const isPassed: boolean = Boolean(
-    endDate && !isNaN(endDate.getTime()) && endDate.getTime() < now.getTime()
-  );
-
-  const formatDate = (dateString: string) => {
-    if (!dateString) return "";
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-GB", {
-      weekday: "short",
-      month: "long",
-      day: "numeric",
-    });
   };
 
   return (
@@ -139,22 +138,7 @@ const GroupedTicket = ({ groupedTicket}: { groupedTicket: any; id: string; }) =>
                 ? toFiat(groupedTicket?.ticketPrice)
                 : toFiat(0)}
             </p>
-            {groupedTicket?.ticketQuantity === groupedTicket?.ticketsSold ||
-              (groupedTicket?.ticketsSold >= groupedTicket?.ticketQuantity && (
-                <p className="bg-red-500 text-white py-0.5 px-1 rounded text-xs">
-                  Sold out
-                </p>
-              ))}
-            {isPassed && (
-              <p className="bg-red-500 text-white py-0.5 px-1 rounded text-xs">
-                Ticket sales ended
-              </p>
-            )}
-            {new Date() < new Date(groupedTicket?.startDate) && (
-              <p className="text-xs text-yellow-700 font-pally-regular">
-                Available from {formatDate(groupedTicket?.startDate)}
-              </p>
-            )}
+            <TicketAvailabilityNote availability={availability} />
           </div>
         </div>
       </div>
@@ -171,22 +155,11 @@ const GroupedTicket = ({ groupedTicket}: { groupedTicket: any; id: string; }) =>
           <button
             onClick={incrementTicket}
             type="button"
-            disabled={
-              isPassed ||
-              groupedTicket?.ticketsSold >= groupedTicket?.ticketQuantity ||
-              groupedTicket.ticketSaleActive === false ||
-              counter >= getRemainingTicket ||
-              new Date() < new Date(groupedTicket?.startDate)
-            }
-            className={`${
-              isPassed ||
-              groupedTicket?.ticketsSold >= groupedTicket?.ticketQuantity ||
-              groupedTicket.ticketSaleActive === false ||
-              counter >= getRemainingTicket ||
-              new Date() < new Date(groupedTicket?.startDate)
-                ? `bg-gray-300 cursor-not-allowed`
-                : `bg-destructive`
-            } text-white rounded-full p-1`}
+            aria-label={`Add a ${groupedTicket?.ticketName} ticket`}
+            aria-disabled={atMax}
+            // At the cap it stays clickable so the toast can say why.
+            disabled={!canBuy}
+            className={`${atMax ? "bg-gray-300 cursor-not-allowed" : "bg-destructive"} text-white rounded-full p-1`}
           >
             <HiPlus size={20} />
           </button>

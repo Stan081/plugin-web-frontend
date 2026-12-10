@@ -2,7 +2,15 @@ import { GET_EVENT_BY_ID } from "@/lib/constants";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 
-export const useGetEventById = (eventId: string | undefined) => {
+/**
+ * `live` is for the event page: ticket availability changes as people buy, so
+ * refresh it every minute and when the tab regains focus. Checkout keeps the
+ * cached copy.
+ */
+export const useGetEventById = (
+  eventId: string | undefined,
+  { live = false }: { live?: boolean } = {}
+) => {
   const options = {
     headers: {
       Accept: "application/json",
@@ -26,7 +34,9 @@ export const useGetEventById = (eventId: string | undefined) => {
     enabled: !!eventId,
     // Cache the event for a few minutes so navigating between the details
     // page and the checkout page does not re-fetch the same event.
-    staleTime: 5 * 60_000,
+    staleTime: live ? 30_000 : 5 * 60_000,
+    refetchInterval: live ? 60_000 : false,
+    refetchOnWindowFocus: live,
     retry: false,
   });
 };
