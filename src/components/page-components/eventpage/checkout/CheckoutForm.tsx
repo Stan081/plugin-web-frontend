@@ -20,7 +20,7 @@ import { PhoneNumberInput } from "@/components/PhoneNumberInput";
 import { useEventsContext } from "@/providers/events.provider";
 import { getCookie, removeCookie } from "@/lib/cookies";
 import { CheckoutProps } from "./CheckoutContactInfo";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Checkout } from "@/pages/api/mutate/tickets/checkout-api";
 import { SpinnerOverlay } from "@/tw-components/SpinnerOverlay";
 
@@ -46,6 +46,7 @@ const CheckoutForm = ({ eventId }: CheckoutProps) => {
 
   const router = useRouter();
   const {toast} = useToast()
+  const queryClient = useQueryClient();
 
   const { mutate, isPending } = useMutation({
     mutationFn: (data: any) => Checkout(data),
@@ -74,6 +75,17 @@ const CheckoutForm = ({ eventId }: CheckoutProps) => {
       removeCookie("entryTicket");
     },
     onError: (error: any) => {
+      if (error?.status === 409) {
+        // Someone else got there first: refresh the event so going back shows
+        // what's actually left.
+        queryClient.invalidateQueries({ queryKey: ["eventID", eventId] });
+        toast({
+          variant: "destructive",
+          title: error?.message,
+          description: "Go back to the event to change your tickets.",
+        });
+        return;
+      }
       toast({
         variant: "destructive",
         title: error?.message,

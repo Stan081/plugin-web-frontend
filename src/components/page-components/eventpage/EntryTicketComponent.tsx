@@ -1,6 +1,6 @@
 import ToolTipComponent from "@/components/ToolTipComponent";
 import { toFiat } from "@/lib/amount";
-import React, { FC, Fragment, useCallback } from "react";
+import React, { FC, Fragment, useEffect } from "react";
 import TicketPlacement from "./TicketPlacement";
 import { HiOutlineMinus, HiPlus } from "react-icons/hi2";
 import { useEventsContext } from "@/providers/events.provider";
@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
 import Cookies from "js-cookie";
 import { useToast } from "@/components/ui/use-toast";
+import { FREE_TICKET_LIMIT, ticketAvailability } from "@/lib/ticketAvailability";
+import TicketAvailabilityNote from "./TicketAvailabilityNote";
 
 type Props = {
   ticketQuantity: number;
@@ -16,8 +18,11 @@ type Props = {
   entryTicketType: string;
   ticketPeaks: string;
   ticketsSold: number;
+  ticketsRemaining?: number;
+  saleState?: "on_sale" | "sold_out" | "paused" | "not_started" | "ended";
   _id: string;
   startDate: string;
+  endDate?: string;
   ticketSaleActive: boolean;
 };
 
@@ -46,41 +51,43 @@ const EntryTicketComponent: FC<EntryProps> = ({
 
   const { toast } = useToast();
 
-  const getRemainingTicket =
-    entryTicket?.ticketQuantity - entryTicket?.ticketsSold;
+  const availability = ticketAvailability(entryTicket, { eventEnded: isPassed });
+  const { canBuy, maxPerOrder, isFree, remaining } = availability;
 
-  //   Get max count
-  const maximumCount = entryTicket?.ticketQuantity;
+  // The page refreshes availability; never keep a pick larger than what's left.
+  useEffect(() => {
+    if (counter > maxPerOrder) setCounter(maxPerOrder);
+  }, [counter, maxPerOrder, setCounter]);
 
-  // Increment
-  const handleIncrement = useCallback(() => {
-    setCounter((prev: number) => {
-      if (prev === getRemainingTicket ) {
-        return prev;
-      } else if(prev >= 3 && entryTicket?.entryTicketType === "free"){
-        toast({
-          variant: "destructive",
-          title: "Free Tickets",
-          description: "Can't buy more than 3 ticket per entry"
-        });
-        return prev
-      }
-      return prev + 1;
-    });
-  }, [getRemainingTicket]);
+  const handleIncrement = () => {
+    if (!canBuy) return;
+    if (isFree && counter >= FREE_TICKET_LIMIT) {
+      toast({
+        variant: "destructive",
+        title: "Free Tickets",
+        description: `You can get at most ${FREE_TICKET_LIMIT} free tickets per order`,
+      });
+      return;
+    }
+    if (counter >= remaining) {
+      toast({
+        variant: "destructive",
+        title: "No more tickets",
+        description: remaining === 1 ? "Only 1 ticket is left" : `Only ${remaining} tickets are left`,
+      });
+      return;
+    }
+    setCounter((prev: number) => Math.min(prev + 1, maxPerOrder));
+  };
 
-  //   Decrement
-  const handleDecrement = useCallback(() => {
-    setCounter((prev: number) => {
-      if (prev === 0) {
-        return 0;
-      }
-      return prev - 1;
-    });
-  }, []);
+  const handleDecrement = () => {
+    setCounter((prev: number) => Math.max(0, prev - 1));
+  };
+
+  const atMax = !canBuy || counter >= maxPerOrder;
 
   const handleEntryTicket = () => {
-    if (counter > 0) {
+    if (counter > 0 && canBuy && counter <= maxPerOrder) {
       const data = {
         name: entryTicket?.ticketName,
         price:
@@ -109,12 +116,7 @@ const EntryTicketComponent: FC<EntryProps> = ({
                 ? toFiat(entryTicket?.ticketPrice)
                 : toFiat(0)}
             </p>
-            {entryTicket?.ticketQuantity === entryTicket?.ticketsSold ||
-              (entryTicket?.ticketsSold >= entryTicket?.ticketQuantity && (
-                <p className="bg-red-500 text-white py-0.5 px-1 rounded-3xl text-xs">
-                  Sold out
-                </p>
-              ))}
+            <TicketAvailabilityNote availability={availability} />
           </div>
         </div>
 
@@ -135,23 +137,12 @@ const EntryTicketComponent: FC<EntryProps> = ({
             <button
               onClick={handleIncrement}
               type="button"
-              disabled={
-                isPassed ||
-                maximumCount === counter ||
-                entryTicket?.ticketQuantity === entryTicket?.ticketsSold ||
-                counter >= getRemainingTicket ||
-                entryTicket?.ticketSaleActive === false ||
-                new Date().getTime() < new Date(entryTicket?.startDate).getTime()
-              }
+              aria-label="Add a ticket"
+              aria-disabled={atMax}
+              // At the cap it stays clickable so the toast can say why.
+              disabled={!canBuy}
               className={`${
-                isPassed ||
-                maximumCount === counter ||
-                entryTicket?.ticketQuantity === entryTicket?.ticketsSold ||
-                counter >= getRemainingTicket ||
-                entryTicket?.ticketSaleActive === false ||
-                new Date().getDate() < new Date(entryTicket?.startDate).getDate()
-                  ? `bg-gray-300 cursor-not-allowed`
-                  : `bg-destructive`
+                atMax ? "bg-gray-300 cursor-not-allowed" : "bg-destructive"
               } text-white rounded-full p-1`}
             >
               <HiPlus size={18} />
@@ -171,7 +162,7 @@ const EntryTicketComponent: FC<EntryProps> = ({
         onClick={handleEntryTicket}
         variant="destructive"
         size="lg"
-        disabled={counter === 0}
+        disabled={counter === 0 || !canBuy}
         className="mt-5 w-full py-3"
       >
         Checkout
